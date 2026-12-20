@@ -169,6 +169,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    run_started = time.perf_counter()
     args = parse_args()
     start_date = date.fromisoformat(args.start_date)
     end_date = date.fromisoformat(args.end_date)
@@ -212,8 +213,16 @@ def main() -> None:
         }
         log.info("Downloading chunk %s/%s: %s to %s",
                  index, len(chunks), chunk_start, chunk_end)
+        request_started = time.perf_counter()
         response = session.get(BASE_URL, params=params, timeout=90)
+        request_seconds = time.perf_counter() - request_started
         response.raise_for_status()
+
+        log.info(
+            "Chunk %s/%s HTTP completed in %.2f sec | status=%s | response=%.2f MB",
+            index, len(chunks), request_seconds, response.status_code,
+            len(response.content) / (1024 * 1024),
+        )
 
         if len(response.content) < 20:
             raise RuntimeError(
@@ -221,8 +230,14 @@ def main() -> None:
                 f"{chunk_start} to {chunk_end}."
             )
 
+        parse_started = time.perf_counter()
         records, stats = parse_amfi_response(response.text, requested_codes)
+        parse_seconds = time.perf_counter() - parse_started
         all_records.extend(records)
+        log.info(
+            "Chunk %s/%s parsed in %.2f sec | matched=%s | lines=%s",
+            index, len(chunks), parse_seconds, len(records), stats["lines"],
+        )
         for key, value in stats.items():
             total_stats[key] += value
 
@@ -268,18 +283,24 @@ def main() -> None:
     csv_path = output_dir / f"{stem}.csv"
     excel_path = output_dir / f"{stem}.xlsx"
 
+    export_started = time.perf_counter()
     df.to_csv(csv_path, index=False, encoding="utf-8-sig")
     with pd.ExcelWriter(excel_path, engine="xlsxwriter") as writer:
         df.to_excel(writer, sheet_name="NAV_History", index=False)
         summary_df.to_excel(writer, sheet_name="Scheme_Summary", index=False)
         missing_df.to_excel(writer, sheet_name="Missing_Schemes", index=False)
+    export_seconds = time.perf_counter() - export_started
 
+    log.info("CSV/Excel export completed in %.2f sec", export_seconds)
     log.info("Completed. NAV rows: %s", len(df))
     log.info("Schemes with data: %s/%s", len(found_codes), len(scheme_codes))
     log.info("Missing schemes: %s", ", ".join(missing_codes) if missing_codes else "None")
     log.info("Parse statistics: %s", total_stats)
     log.info("Excel output: %s", excel_path)
     log.info("CSV output: %s", csv_path)
+    log.info("Total script runtime: %.2f sec (%.2f min)",
+             time.perf_counter() - run_started,
+             (time.perf_counter() - run_started) / 60)
 
 
 if __name__ == "__main__":
