@@ -227,14 +227,31 @@ _PLAN_PATTERN = re.compile(r'\b(Direct|Regular)\b', re.IGNORECASE)
 _OPTION_PATTERN = re.compile(r'\b(IDCW|Dividend|Bonus|Growth)\b', re.IGNORECASE)
 
 def split_category(cat_str):
-    if not isinstance(cat_str, str): return pd.Series(["NA", "NA", "NA"])
+    if not isinstance(cat_str, str):
+        return ["NA", "NA", "NA"]
+
     m = _CAT_PATTERN.match(cat_str.strip())
-    if not m: return pd.Series([cat_str.strip(), "NA", "NA"])
+    if not m:
+        return [cat_str.strip(), "NA", "NA"]
+
     main = m.group(1).strip()
     parts = [p.strip() for p in m.group(2).split(" - ")]
-    return pd.Series([main, parts[0] if len(parts)>0 else "NA", parts[1] if len(parts)>1 else "NA"])
 
-meta_raw[["cat_level_1", "cat_level_2", "cat_level_3"]] = meta_raw["scheme_category"].apply(split_category)
+    return [
+        main,
+        parts[0] if len(parts) > 0 else "NA",
+        parts[1] if len(parts) > 1 else "NA"
+    ]
+
+# Build the three category columns explicitly so the shape remains stable,
+# including when metadata is empty or category values are missing.
+category_columns = ["cat_level_1", "cat_level_2", "cat_level_3"]
+category_data = pd.DataFrame(
+    meta_raw["scheme_category"].map(split_category).tolist(),
+    index=meta_raw.index,
+    columns=category_columns
+)
+meta_raw[category_columns] = category_data
 meta_raw["plan_type"] = meta_raw["scheme_name"].apply(lambda x: (m := _PLAN_PATTERN.search(str(x))) and m.group(1).capitalize() or "Regular")
 meta_raw["option_type"] = meta_raw["scheme_name"].apply(lambda x: (m := _OPTION_PATTERN.search(str(x))) and (m.group(1).upper().replace("DIVIDEND", "IDCW").capitalize()) or "Growth")
 
