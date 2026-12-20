@@ -1,0 +1,61 @@
+name: Fetch Multiple Scheme NAV
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_date:
+        description: "NAV start date (YYYY-MM-DD)"
+        required: true
+        default: "2025-01-01"
+        type: string
+      end_date:
+        description: "NAV end date (YYYY-MM-DD)"
+        required: true
+        default: "2026-12-20"
+        type: string
+      watchlist_group:
+        description: "Scheme group from watchlist.json"
+        required: true
+        default: "ELSS"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  fetch-nav:
+    name: Download and export NAV history
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Fetch NAV for selected schemes
+        run: |
+          python scripts/fetch_multiple_scheme_nav.py \
+            --start-date "${{ inputs.start_date }}" \
+            --end-date "${{ inputs.end_date }}" \
+            --watchlist-group "${{ inputs.watchlist_group }}"
+
+      - name: Upload NAV files
+        uses: actions/upload-artifact@v4
+        with:
+          name: multiple-scheme-nav-${{ inputs.start_date }}-to-${{ inputs.end_date }}
+          path: |
+            output/multiple_scheme_nav_*.xlsx
+            output/multiple_scheme_nav_*.csv
+          if-no-files-found: error
+          retention-days: 30
