@@ -6,6 +6,7 @@ import os
 import re
 import logging
 import gdown
+from drive_db import download_daily_db
 from datetime import datetime, timedelta
 
 # ==========================
@@ -43,23 +44,9 @@ if not os.path.exists("amfi2026.db"):
 else:
     log.info("Cache hit: Using amfi2026.db")
 
-# Daily mf.db
-log.info("Fetching daily mf.db from GitHub API...")
-try:
-    response = requests.get(config["mf_release_api"], timeout=30)
-    release_info = response.json()
-    asset_url = next(
-        (a["browser_download_url"] for a in release_info["assets"] if a["name"] == "mf.db"),
-        None
-    )
-    if not asset_url:
-        raise RuntimeError("mf.db not found among release assets.")
-    
-    with open("mf.db", "wb") as f:
-        f.write(requests.get(asset_url, timeout=60).content)
-    log.info("mf.db downloaded successfully.")
-except Exception as e:
-    raise RuntimeError(f"Failed to download mf.db: {e}") from e
+# Daily mf.db (always fetched fresh from private Google Drive)
+log.info("Fetching daily mf.db securely from Google Drive...")
+download_daily_db(config.get("mf_drive_download_url"), "mf.db")
 
 # ==========================
 # 2. DATA LOADING & CLEANING
