@@ -55,6 +55,7 @@ jobs:
         run: |
           test -f scripts/build_dashboard_data.py
           test -f scripts/drive_db.py
+          test -f scripts/upload_dashboard_to_drive.py
 
       - name: Show cached database files
         run: ls -lh *.db || true
@@ -67,7 +68,14 @@ jobs:
       - name: Verify combined data output
         run: test -s output/dashboard_data.xlsx
 
-      # Temporary validation output only. Do not commit generated data to Git.
+      # Store the reusable analytics input beside the AMFI databases in Drive.
+      - name: Upload analytics workbook to Google Drive
+        env:
+          AMFI_DRIVE_UPLOAD_URL: ${{ fromJson(file('config.json')).mf_drive_download_url }}
+          AMFI_DRIVE_UPLOAD_TOKEN: ${{ secrets.AMFI_DRIVE_UPLOAD_TOKEN }}
+        run: python scripts/upload_dashboard_to_drive.py
+
+      # Keep a short-lived CI copy for troubleshooting; Drive is the durable copy.
       - name: Save validation report
         uses: actions/upload-artifact@v4
         with:
