@@ -5,6 +5,7 @@ import json
 import os
 import logging
 import gdown
+from drive_db import download_daily_db
 import sys
 
 # ==========================
@@ -46,24 +47,10 @@ if not os.path.exists("amfi2026.db"):
     gdown.download(config["amfi_db_url"], "amfi2026.db", quiet=True, fuzzy=True)
 
 # ==========================
-# DOWNLOAD mf.db (Daily)
+# DOWNLOAD mf.db (Daily, securely from Google Drive)
 # ==========================
-log.info("Fetching daily mf.db from GitHub API...")
-response = requests.get(config["mf_release_api"], timeout=30)
-response.raise_for_status()
-release_info = response.json()
-
-asset_url = next(
-    (a["browser_download_url"] for a in release_info["assets"] if a["name"] == "mf.db"),
-    None
-)
-
-if not asset_url:
-    raise RuntimeError("mf.db not found in release assets.")
-
-with open("mf.db", "wb") as f:
-    f.write(requests.get(asset_url, timeout=60).content)
-log.info("mf.db downloaded successfully.")
+log.info("Fetching daily mf.db securely from Google Drive...")
+download_daily_db(config.get("mf_drive_download_url"), "mf.db")
 
 # ==========================
 # DATE PARSING UTILITY
