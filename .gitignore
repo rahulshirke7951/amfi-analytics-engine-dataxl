@@ -1,0 +1,10 @@
+# Downloaded source databases
+/historic.db
+/amfi2026.db
+/mf.db
+/*.download
+
+# Generated reports and temporary analysis output
+/output/*.xlsx
+/output/*.csv
+/debug_output/
