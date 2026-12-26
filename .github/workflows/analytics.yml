@@ -1,4 +1,4 @@
-name: Build Dashboard Data
+name: AMFI Data Integration Check
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
     - cron: "45 16 * * *"   # 10:15 PM IST
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CACHE_VERSION: v1
@@ -16,25 +16,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # ────────────────────────────────────────────────────────────
-      # Checkout
-      # ────────────────────────────────────────────────────────────
-      - name: Checkout Repo
+      - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      # ────────────────────────────────────────────────────────────
-      # Python
-      # ────────────────────────────────────────────────────────────
-      - name: Setup Python
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      # ────────────────────────────────────────────────────────────
-      # Pip Cache
-      # ────────────────────────────────────────────────────────────
       - name: Cache pip packages
         uses: actions/cache@v4
         with:
@@ -43,99 +32,46 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pip-${{ env.CACHE_VERSION }}-
 
-      # ────────────────────────────────────────────────────────────
-      # Historic DB Cache
-      # ────────────────────────────────────────────────────────────
-      - name: Cache Historic Database
+      # Historical sources remain cached; the private daily database is always
+      # downloaded fresh and validated by scripts/drive_db.py.
+      - name: Cache historic database
         uses: actions/cache@v4
         with:
           path: historic.db
           key: ${{ runner.os }}-historic-db-${{ env.CACHE_VERSION }}-${{ hashFiles('config.json') }}
 
-      # ────────────────────────────────────────────────────────────
-      # AMFI 01-Jun DB Cache
-      # ────────────────────────────────────────────────────────────
-      - name: Cache AMFI Database
+      - name: Cache current-year database
         uses: actions/cache@v4
         with:
           path: amfi2026.db
           key: ${{ runner.os }}-amfi-db-${{ env.CACHE_VERSION }}
 
-      # ────────────────────────────────────────────────────────────
-      # Install Dependencies
-      # ────────────────────────────────────────────────────────────
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
+          pip install -r requirements.txt
 
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          else
-            pip install \
-              pandas==2.2.2 \
-              requests==2.32.3 \
-              gdown==5.2.0 \
-              xlsxwriter==3.2.0 \
-              openpyxl==3.1.2
-          fi
-
-      # ────────────────────────────────────────────────────────────
-      # Validate Script
-      # ────────────────────────────────────────────────────────────
-      - name: Validate script path
+      - name: Validate required scripts
         run: |
-          test -f scripts/build_dashboard_data.py || {
-            echo "❌ ERROR: scripts/build_dashboard_data.py not found"
-            exit 1
-          }
+          test -f scripts/build_dashboard_data.py
+          test -f scripts/drive_db.py
 
-      # ────────────────────────────────────────────────────────────
-      # Show Cached Files
-      # ────────────────────────────────────────────────────────────
-      - name: Show database files
-        run: |
-          ls -lh *.db || true
+      - name: Show cached database files
+        run: ls -lh *.db || true
 
-      # ────────────────────────────────────────────────────────────
-      # Run Analytics
-      # ────────────────────────────────────────────────────────────
-      - name: Run Analytics Script
+      - name: Combine and validate the three database sources
         env:
           AMFI_DRIVE_UPLOAD_TOKEN: ${{ secrets.AMFI_DRIVE_UPLOAD_TOKEN }}
         run: python scripts/build_dashboard_data.py
 
-      # ────────────────────────────────────────────────────────────
-      # Verify Output
-      # ────────────────────────────────────────────────────────────
-      - name: Verify Output
-        run: |
-          test -f output/dashboard_data.xlsx || {
-            echo "❌ dashboard_data.xlsx not generated"
-            exit 1
-          }
+      - name: Verify combined data output
+        run: test -s output/dashboard_data.xlsx
 
-      # ────────────────────────────────────────────────────────────
-      # Commit Output
-      # ────────────────────────────────────────────────────────────
-      - name: Commit Dashboard Output
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          git add output/dashboard_data.xlsx
-
-          if git diff --staged --quiet; then
-            echo "✅ No changes detected"
-            exit 0
-          fi
-
-          git commit -m "chore: update dashboard data $(date -u +'%Y-%m-%d %H:%M UTC') [skip ci]"
-
-          git fetch origin main
-          git rebase origin/main || {
-            echo "⚠️ Rebase conflict. Retrying..."
-            git rebase --abort || true
-            git pull --rebase origin main
-          }
-
-          git push origin main
+      # Temporary validation output only. Do not commit generated data to Git.
+      - name: Save validation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: amfi-data-integration-check
+          path: output/dashboard_data.xlsx
+          if-no-files-found: error
+          retention-days: 7
