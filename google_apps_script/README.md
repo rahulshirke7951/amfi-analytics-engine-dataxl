@@ -20,16 +20,22 @@ The Apps Script project and Web App were already created. Do not create another 
 
 ## GitHub Actions secrets
 
-In the `rahulshirke7951/amfi-daily-api` repository, add these Actions repository secrets:
+In the `rahulshirke7951/amfi-daily-api` repository, keep these existing Actions repository secrets:
 
 - `AMFI_DRIVE_UPLOAD_URL` = the existing Web App URL
 - `AMFI_DRIVE_UPLOAD_TOKEN` = the same private token already stored in Apps Script
 
-Do not paste the token into chat or commit it to GitHub files.
+In the `rahulshirke7951/amfi-analytics-engine-dataxl` repository, add this Actions repository secret:
+
+- `AMFI_DRIVE_UPLOAD_TOKEN` = the same private token already stored in Apps Script
+
+The analytics repository already has the Web App URL in `config.json`; the token must remain a GitHub secret. Do not paste the token into chat or commit it to GitHub files.
 
 ## How the upload works
 
-The pipeline sends the SQLite file as Base64 in an authenticated request. Apps Script verifies the token, writes the database to Drive, and checks the final file size. It returns the stable Drive file ID and uploaded size.
+The daily pipeline sends the SQLite file as Base64 in an authenticated request. Apps Script verifies the token, writes the database to Drive, and checks the final file size. It returns the stable Drive file ID and uploaded size.
+
+The analytics engine uses the same Web App URL with an authenticated `action: download` request. Apps Script verifies the same token before returning the private `mf.db` content. The analytics downloader checks the response size, SQLite integrity, and required table columns before using the file.
 
 The endpoint updates only `mf.db`. It does not modify `historic.db` or `amfi2026.db`.
 
