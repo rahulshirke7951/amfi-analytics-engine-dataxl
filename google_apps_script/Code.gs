@@ -14,8 +14,8 @@
  *   { "action":"upload", "token":"...", "filename":"mf.db",
  *     "contentBase64":"..." }
  *
- * The first upload creates mf.db. Later uploads replace the contents of
- * that same Drive file, so its file ID remains stable for the analytics engine.
+ * The first upload creates mf.db. Later uploads replace its binary contents
+ * using the Drive API, keeping the same file ID for the analytics engine.
  */
 function doPost(e) {
   try {
@@ -47,47 +47,36 @@ function doPost(e) {
     let fileId = props.getProperty('AMFI_DAILY_DB_FILE_ID');
     let file;
 
-    if (fileId) {
-      // Replace binary contents using the Drive API; this preserves the file ID.
-      const url = 'https://www.googleapis.com/upload/drive/v3/files/' +
-        encodeURIComponent(fileId) + '?uploadType=media';
-      const response = UrlFetchApp.fetch(url, {
-        method: 'patch',
-        contentType: 'application/x-sqlite3',
-        payload: bytes,
-        headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
-        muteHttpExceptions: true
-      });
-      const status = response.getResponseCode();
-      if (status < 200 || status >= 300) {
-        throw new Error('Drive update failed (' + status + '): ' + response.getContentText());
-      }
-      file = DriveApp.getFileById(fileId);
-    } else {
-      // Reuse an existing mf.db in the target folder if one is already present.
+    if (!fileId) {
+      // Reuse an existing mf.db if one is already present in the target folder.
       const matches = folder.getFilesByName('mf.db');
       if (matches.hasNext()) {
         file = matches.next();
         fileId = file.getId();
-        const url = 'https://www.googleapis.com/upload/drive/v3/files/' +
-          encodeURIComponent(fileId) + '?uploadType=media';
-        const response = UrlFetchApp.fetch(url, {
-          method: 'patch',
-          contentType: 'application/x-sqlite3',
-          payload: bytes,
-          headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
-          muteHttpExceptions: true
-        });
-        const status = response.getResponseCode();
-        if (status < 200 || status >= 300) {
-          throw new Error('Drive update failed (' + status + '): ' + response.getContentText());
-        }
       } else {
-        const blob = Utilities.newBlob(bytes, 'application/x-sqlite3', 'mf.db');
-        file = folder.createFile(blob);
+        file = folder.createFile(
+          Utilities.newBlob(bytes, 'application/x-sqlite3', 'mf.db')
+        );
         fileId = file.getId();
       }
       props.setProperty('AMFI_DAILY_DB_FILE_ID', fileId);
+    } else {
+      file = DriveApp.getFileById(fileId);
+    }
+
+    // Replace binary contents while preserving the file ID.
+    const url = 'https://www.googleapis.com/upload/drive/v3/files/' +
+      encodeURIComponent(fileId) + '?uploadType=media';
+    const response = UrlFetchApp.fetch(url, {
+      method: 'patch',
+      contentType: 'application/x-sqlite3',
+      payload: bytes,
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      muteHttpExceptions: true
+    });
+    const status = response.getResponseCode();
+    if (status < 200 || status >= 300) {
+      throw new Error('Drive update failed (' + status + '): ' + response.getContentText());
     }
 
     file = DriveApp.getFileById(fileId);
@@ -113,10 +102,28 @@ function json_(value) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-/** Run once from the Apps Script editor to verify folder access. */
+/**
+ * Run once from the Apps Script editor after updating the code.
+ * This verifies both Drive folder access and the Drive API permission used
+ * to replace the binary database while preserving its file ID.
+ */
 function testDriveAccess() {
   const folderId = PropertiesService.getScriptProperties().getProperty('AMFI_FOLDER_ID');
   if (!folderId) throw new Error('Set AMFI_FOLDER_ID in Script Properties first.');
+
   const folder = DriveApp.getFolderById(folderId);
   Logger.log('AMFI Drive folder accessible: ' + folder.getName());
+
+  const url = 'https://www.googleapis.com/drive/v3/files/' +
+    encodeURIComponent(folderId) + '?fields=id,name,mimeType';
+  const response = UrlFetchApp.fetch(url, {
+    method: 'get',
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    muteHttpExceptions: true
+  });
+  if (response.getResponseCode() !== 200) {
+    throw new Error('Drive API permission check failed (' +
+      response.getResponseCode() + '): ' + response.getContentText());
+  }
+  Logger.log('Drive API access verified: ' + response.getContentText());
 }
