@@ -2,6 +2,12 @@ name: AMFI Data Integration Check
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/analytics.yml'
+      - 'scripts/upload_dashboard_to_drive.py'
   schedule:
     - cron: "45 16 * * *"   # 10:15 PM IST
 
