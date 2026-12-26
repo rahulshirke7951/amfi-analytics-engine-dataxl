@@ -12,7 +12,7 @@ The Apps Script project and Web App were already created. Do not create another 
 3. Keep the existing Script Properties unchanged:
    - `AMFI_FOLDER_ID` = `1Kz4nYfFFMxIhOqIir8uaUlxSfSnZ6ju3`
    - `AMFI_UPLOAD_TOKEN` = your existing private token
-4. Save the script. Run `testDriveAccess` once if Google asks you to authorize the updated script.
+4. Save the script. Run `testDriveAccess` once from the editor and approve any new Google permissions. A successful run should log both the folder name and Drive API access verification.
 5. Open **Deploy → Manage deployments**, edit the existing Web App deployment, select **New version**, and deploy. Keep:
    - Execute as: **Me**
    - Who has access: **Anyone**
