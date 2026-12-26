@@ -28,11 +28,33 @@ function doPost(e) {
     }
 
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    if (body.action !== 'upload') {
-      return json_({ ok: false, error: 'Unsupported action.' });
-    }
     if (!body.token || body.token !== expectedToken) {
       return json_({ ok: false, error: 'Unauthorized.' });
+    }
+
+    // Secure download for the analytics engine. The daily database remains
+    // private in Drive; only callers with the shared token can retrieve it.
+    if (body.action === 'download') {
+      const dailyFileId = props.getProperty('AMFI_DAILY_DB_FILE_ID');
+      if (!dailyFileId) {
+        return json_({ ok: false, error: 'Daily database has not been uploaded yet.' });
+      }
+      const dailyFile = DriveApp.getFileById(dailyFileId);
+      if (dailyFile.getName() !== 'mf.db') {
+        return json_({ ok: false, error: 'Configured daily database file is not mf.db.' });
+      }
+      const dailyBytes = dailyFile.getBlob().getBytes();
+      return json_({
+        ok: true,
+        filename: 'mf.db',
+        fileId: dailyFileId,
+        sizeBytes: dailyBytes.length,
+        contentBase64: Utilities.base64Encode(dailyBytes)
+      });
+    }
+
+    if (body.action !== 'upload') {
+      return json_({ ok: false, error: 'Unsupported action.' });
     }
     if (body.filename !== 'mf.db' || !body.contentBase64) {
       return json_({ ok: false, error: 'Expected filename mf.db and database content.' });
