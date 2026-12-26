@@ -5,16 +5,17 @@
  *   Execute as: Me
  *   Who has access: Anyone
  *
- * Set Script Properties:
+ * Script Properties:
  *   AMFI_FOLDER_ID = 1Kz4nYfFFMxIhOqIir8uaUlxSfSnZ6ju3
- *   AMFI_UPLOAD_TOKEN = a long random secret
+ *   AMFI_UPLOAD_TOKEN = the same long random secret already created
+ *   AMFI_DAILY_DB_FILE_ID = created automatically after the first upload
  *
  * POST JSON:
  *   { "action":"upload", "token":"...", "filename":"mf.db",
  *     "contentBase64":"..." }
  *
- * The replacement file is created and verified by size before older
- * files with the same name are moved to trash.
+ * The first upload creates mf.db. Later uploads replace the contents of
+ * that same Drive file, so its file ID remains stable for the analytics engine.
  */
 function doPost(e) {
   try {
@@ -43,28 +44,63 @@ function doPost(e) {
     }
 
     const folder = DriveApp.getFolderById(folderId);
-    const blob = Utilities.newBlob(bytes, 'application/x-sqlite3', 'mf.db');
-    const newFile = folder.createFile(blob);
+    let fileId = props.getProperty('AMFI_DAILY_DB_FILE_ID');
+    let file;
 
-    if (newFile.getSize() !== bytes.length) {
-      newFile.setTrashed(true);
-      return json_({ ok: false, error: 'Drive size verification failed.' });
+    if (fileId) {
+      // Replace binary contents using the Drive API; this preserves the file ID.
+      const url = 'https://www.googleapis.com/upload/drive/v3/files/' +
+        encodeURIComponent(fileId) + '?uploadType=media';
+      const response = UrlFetchApp.fetch(url, {
+        method: 'patch',
+        contentType: 'application/x-sqlite3',
+        payload: bytes,
+        headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+        muteHttpExceptions: true
+      });
+      const status = response.getResponseCode();
+      if (status < 200 || status >= 300) {
+        throw new Error('Drive update failed (' + status + '): ' + response.getContentText());
+      }
+      file = DriveApp.getFileById(fileId);
+    } else {
+      // Reuse an existing mf.db in the target folder if one is already present.
+      const matches = folder.getFilesByName('mf.db');
+      if (matches.hasNext()) {
+        file = matches.next();
+        fileId = file.getId();
+        const url = 'https://www.googleapis.com/upload/drive/v3/files/' +
+          encodeURIComponent(fileId) + '?uploadType=media';
+        const response = UrlFetchApp.fetch(url, {
+          method: 'patch',
+          contentType: 'application/x-sqlite3',
+          payload: bytes,
+          headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+          muteHttpExceptions: true
+        });
+        const status = response.getResponseCode();
+        if (status < 200 || status >= 300) {
+          throw new Error('Drive update failed (' + status + '): ' + response.getContentText());
+        }
+      } else {
+        const blob = Utilities.newBlob(bytes, 'application/x-sqlite3', 'mf.db');
+        file = folder.createFile(blob);
+        fileId = file.getId();
+      }
+      props.setProperty('AMFI_DAILY_DB_FILE_ID', fileId);
     }
 
-    // Keep the newly uploaded file safe before retiring any previous copy.
-    const oldFiles = folder.getFilesByName('mf.db');
-    while (oldFiles.hasNext()) {
-      const oldFile = oldFiles.next();
-      if (oldFile.getId() !== newFile.getId()) {
-        oldFile.setTrashed(true);
-      }
+    file = DriveApp.getFileById(fileId);
+    if (file.getSize() !== bytes.length) {
+      throw new Error('Drive size verification failed. Expected ' + bytes.length +
+        ' bytes but found ' + file.getSize() + '.');
     }
 
     return json_({
       ok: true,
-      filename: newFile.getName(),
-      fileId: newFile.getId(),
-      sizeBytes: newFile.getSize()
+      filename: file.getName(),
+      fileId: fileId,
+      sizeBytes: file.getSize()
     });
   } catch (err) {
     return json_({ ok: false, error: String(err && err.message ? err.message : err) });
