@@ -38,6 +38,7 @@ jobs:
       - name: Run Debug Script
         env:
           SCHEME_CODE: ${{ github.event.inputs.scheme_code || '140088' }}
+          AMFI_DRIVE_UPLOAD_TOKEN: ${{ secrets.AMFI_DRIVE_UPLOAD_TOKEN }}
         run: |
           echo "Running audit for scheme: $SCHEME_CODE"
           python scripts/debug_audit_history.py $SCHEME_CODE
