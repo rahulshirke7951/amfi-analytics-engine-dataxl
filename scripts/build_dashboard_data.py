@@ -1,6 +1,5 @@
 import sqlite3
 import pandas as pd
-import requests
 import json
 import os
 import re
