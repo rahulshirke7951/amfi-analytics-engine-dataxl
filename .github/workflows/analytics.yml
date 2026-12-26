@@ -68,10 +68,16 @@ jobs:
       - name: Verify combined data output
         run: test -s output/dashboard_data.xlsx
 
+      - name: Read Google Drive endpoint from config
+        id: drive_config
+        run: |
+          URL=$(python -c "import json; print(json.load(open('config.json'))['mf_drive_download_url'])")
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
       # Store the reusable analytics input beside the AMFI databases in Drive.
       - name: Upload analytics workbook to Google Drive
         env:
-          AMFI_DRIVE_UPLOAD_URL: ${{ fromJson(file('config.json')).mf_drive_download_url }}
+          AMFI_DRIVE_UPLOAD_URL: ${{ steps.drive_config.outputs.url }}
           AMFI_DRIVE_UPLOAD_TOKEN: ${{ secrets.AMFI_DRIVE_UPLOAD_TOKEN }}
         run: python scripts/upload_dashboard_to_drive.py
 
