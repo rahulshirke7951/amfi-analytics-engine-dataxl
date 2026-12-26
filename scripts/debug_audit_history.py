@@ -1,6 +1,5 @@
 import sqlite3
 import pandas as pd
-import requests
 import json
 import os
 import logging
@@ -25,7 +24,7 @@ if len(sys.argv) < 2:
         "Scheme code required. Example: python debug_audit_history.py 140088"
     )
 
-scheme_code_input = int(sys.argv[1]) if sys.argv[1].isdigit() else str(sys.argv[1])
+scheme_code_input = str(sys.argv[1]).strip()
 
 log.info(f"Debugging Scheme Code: {scheme_code_input}")
 
