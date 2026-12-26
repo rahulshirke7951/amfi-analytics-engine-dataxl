@@ -100,6 +100,8 @@ jobs:
       # Run Analytics
       # ────────────────────────────────────────────────────────────
       - name: Run Analytics Script
+        env:
+          AMFI_DRIVE_UPLOAD_TOKEN: ${{ secrets.AMFI_DRIVE_UPLOAD_TOKEN }}
         run: python scripts/build_dashboard_data.py
 
       # ────────────────────────────────────────────────────────────
