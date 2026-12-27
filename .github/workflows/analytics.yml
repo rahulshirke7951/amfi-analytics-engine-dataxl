@@ -9,7 +9,7 @@ on:
       - '.github/workflows/analytics.yml'
       - 'scripts/upload_dashboard_to_drive.py'
   schedule:
-    - cron: "45 16 * * *"   # 10:15 PM IST
+    - cron: "30 19 * * *"   # 1:00 AM IST (next day)
 
 permissions:
   contents: read
