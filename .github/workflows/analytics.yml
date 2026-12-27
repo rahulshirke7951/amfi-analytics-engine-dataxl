@@ -30,6 +30,12 @@ jobs:
         with:
           python-version: "3.11"
 
+      # Use one cache generation per ISO week. Source DBs stay cached during
+      # the week and are downloaded again on the first run of the next week.
+      - name: Set database cache period
+        id: cache_period
+        run: echo "week=$(date -u +'%G-%V')" >> "$GITHUB_OUTPUT"
+
       - name: Cache pip packages
         uses: actions/cache@v4
         with:
@@ -38,19 +44,20 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pip-${{ env.CACHE_VERSION }}-
 
-      # Historical sources remain cached; the private daily database is always
-      # downloaded fresh and validated by scripts/drive_db.py.
+      # Historical sources remain manually maintained in Drive. The workflow
+      # refreshes its local cached copies weekly; the private daily DB is
+      # always downloaded fresh and validated by scripts/drive_db.py.
       - name: Cache historic database
         uses: actions/cache@v4
         with:
           path: historic.db
-          key: ${{ runner.os }}-historic-db-${{ env.CACHE_VERSION }}-${{ hashFiles('config.json') }}
+          key: ${{ runner.os }}-historic-db-${{ env.CACHE_VERSION }}-${{ steps.cache_period.outputs.week }}-${{ hashFiles('config.json') }}
 
       - name: Cache current-year database
         uses: actions/cache@v4
         with:
           path: amfi2026.db
-          key: ${{ runner.os }}-amfi-db-${{ env.CACHE_VERSION }}
+          key: ${{ runner.os }}-amfi-db-${{ env.CACHE_VERSION }}-${{ steps.cache_period.outputs.week }}
 
       - name: Install dependencies
         run: |
