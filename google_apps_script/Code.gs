@@ -56,14 +56,31 @@ function doPost(e) {
     }
 
     if (body.action === "download") {
-      const fileId = props.getProperty(config.idProperty);
-      if (!fileId) {
-        return json_({ ok: false, error: filename + " has not been uploaded yet." });
+      let fileId = props.getProperty(config.idProperty);
+      let file = null;
+
+      // Recover the ID for files already present in the configured folder.
+      // This avoids requiring a fresh upload just to initialise the ID property.
+      if (fileId) {
+        try {
+          file = DriveApp.getFileById(fileId);
+          if (file.getName() !== filename) file = null;
+        } catch (lookupError) {
+          file = null;
+        }
       }
-      const file = DriveApp.getFileById(fileId);
-      if (file.getName() !== filename) {
-        return json_({ ok: false, error: "Configured Drive file name does not match " + filename + "." });
+
+      if (!file) {
+        const folder = DriveApp.getFolderById(folderId);
+        const matches = folder.getFilesByName(filename);
+        if (!matches.hasNext()) {
+          return json_({ ok: false, error: filename + " has not been uploaded yet." });
+        }
+        file = matches.next();
+        fileId = file.getId();
+        props.setProperty(config.idProperty, fileId);
       }
+
       const bytes = file.getBlob().getBytes();
       if (bytes.length < config.minBytes) {
         return json_({ ok: false, error: "Stored file is unexpectedly small." });
