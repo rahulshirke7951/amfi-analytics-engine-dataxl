@@ -60,13 +60,17 @@ def _metrics_for_scheme(group: pd.DataFrame, as_of: pd.Timestamp) -> dict:
             running_peak = trailing_3y.cummax()
             drawdown = float(((trailing_3y / running_peak) - 1).min() * 100)
 
-    # Month-end NAVs remain observed values. For each month-end, find the
-    # latest observation on/before the one-year target, allowing at most 10d.
+    # Month-end NAVs remain observed values. Skip months after a long gap
+    # so a sparse history cannot masquerade as monthly consistency.
     monthly = nav.resample("ME").last().dropna()
+    monthly_gap = monthly.index.to_series().diff().dt.days
     rolling_returns = []
     nav_dates = nav.index
     nav_values = nav.to_numpy()
     for month_end, current_nav in monthly.items():
+        month_pos = monthly.index.get_loc(month_end)
+        if month_pos > 0 and monthly_gap.iloc[month_pos] > 45:
+            continue
         target = month_end - pd.Timedelta(days=365)
         pos = nav_dates.searchsorted(target, side="right") - 1
         if pos < 0:
@@ -106,6 +110,13 @@ def _metrics_for_scheme(group: pd.DataFrame, as_of: pd.Timestamp) -> dict:
 
 def build_risk_consistency(observations: pd.DataFrame) -> pd.DataFrame:
     """Return one risk/consistency row per scheme from observed NAV history."""
+    raw = observations.copy()
+    raw_dates = pd.to_datetime(raw.get("nav_date"), errors="coerce")
+    raw_nav = pd.to_numeric(raw.get("nav_value"), errors="coerce")
+    invalid = raw_dates.isna() | raw_nav.isna() | (raw_nav <= 0)
+    quality_issue_codes = set(raw.loc[invalid, "scheme_code"].dropna().astype(str))
+    duplicate_mask = raw.duplicated(["scheme_code", "nav_date"], keep=False)
+    quality_issue_codes.update(raw.loc[duplicate_mask, "scheme_code"].dropna().astype(str))
     clean = _clean_observations(observations)
     columns = [
         "scheme_code", "risk_data_start_date", "risk_data_end_date",
@@ -121,5 +132,7 @@ def build_risk_consistency(observations: pd.DataFrame) -> pd.DataFrame:
     for scheme_code, group in clean.groupby("scheme_code", sort=False):
         metrics = _metrics_for_scheme(group, as_of)
         if metrics:
+            if str(scheme_code) in quality_issue_codes:
+                metrics["risk_metric_status"] = "Data quality issue"
             rows.append({"scheme_code": scheme_code, **metrics})
     return pd.DataFrame(rows, columns=columns)
