@@ -34,6 +34,7 @@ class RiskConsistencyTests(unittest.TestCase):
         frame = pd.concat([frame, frame.iloc[[2]]], ignore_index=True)
         result = build_risk_consistency(frame)
         self.assertEqual(len(result), 1)
+        self.assertEqual(result.iloc[0]["risk_metric_status"], "Data quality issue")
         self.assertGreaterEqual(result.iloc[0]["weekly_return_observations"], 0)
 
 
