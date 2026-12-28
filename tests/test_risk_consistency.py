@@ -28,6 +28,18 @@ class RiskConsistencyTests(unittest.TestCase):
         result = build_risk_consistency(nav_frame(values)).iloc[0]
         self.assertLess(result["drawdown_3y_pct"], 0)
 
+    def test_volatility_uses_trailing_year_only(self):
+        dates = pd.date_range("2021-01-01", "2025-01-03", freq="7D")
+        values = []
+        for i, date in enumerate(dates):
+            if date < pd.Timestamp("2024-01-03"):
+                values.append(10 * (1.08 if i % 2 else 0.92))
+            else:
+                values.append(20 + (i - next(j for j, d in enumerate(dates) if d >= pd.Timestamp("2024-01-03"))) * 0.001)
+        frame = pd.DataFrame({"scheme_code": ["1001"] * len(dates), "nav_date": dates, "nav_value": values})
+        result = build_risk_consistency(frame).iloc[0]
+        self.assertLess(result["volatility_1y_pct"], 5)
+
     def test_invalid_and_duplicate_observations_are_cleaned(self):
         frame = nav_frame([10, 11, 12, 13])
         frame.loc[1, "nav_value"] = 0
