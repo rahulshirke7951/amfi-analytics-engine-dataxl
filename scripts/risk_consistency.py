@@ -44,8 +44,12 @@ def _metrics_for_scheme(group: pd.DataFrame, as_of: pd.Timestamp) -> dict:
     start_date = end_date - pd.DateOffset(years=3)
     trailing_3y = nav[nav.index >= start_date]
 
+    # Volatility is a trailing-one-year measure, not the full-history measure.
+    volatility_start = end_date - pd.DateOffset(years=1)
+    volatility_nav = nav[nav.index >= volatility_start]
+
     # Weekly samples are the last actually observed NAV in each week.
-    weekly = nav.resample("W-FRI").last().dropna()
+    weekly = volatility_nav.resample("W-FRI").last().dropna()
     weekly_gap = weekly.index.to_series().diff().dt.days
     weekly_returns = weekly.pct_change(fill_method=None)
     valid_weekly = weekly_returns[(weekly_gap <= MAX_WEEKLY_GAP_DAYS) & weekly_gap.notna()].dropna()
@@ -81,6 +85,9 @@ def _metrics_for_scheme(group: pd.DataFrame, as_of: pd.Timestamp) -> dict:
         if current_nav > 0 and nav_values[pos] > 0:
             rolling_returns.append((current_nav / nav_values[pos] - 1) * 100)
 
+    # Report consistency over the latest 36 valid rolling windows so older
+    # market regimes do not dominate a current three-year assessment.
+    rolling_returns = rolling_returns[-MIN_ROLLING_MONTHS:]
     rolling_positive = np.nan
     rolling_worst = np.nan
     if len(rolling_returns) >= MIN_ROLLING_MONTHS:
