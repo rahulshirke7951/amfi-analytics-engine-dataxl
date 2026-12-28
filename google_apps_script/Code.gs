@@ -1,115 +1,129 @@
 /**
- * AMFI daily database upload endpoint.
+ * AMFI Google Drive file service.
+ *
+ * Supports authenticated upload/download for:
+ *   - mf.db
+ *   - dashboard_data.xlsx
  *
  * Deploy as a Web App:
  *   Execute as: Me
  *   Who has access: Anyone
  *
- * Script Properties:
- *   AMFI_FOLDER_ID = 1Kz4nYfFFMxIhOqIir8uaUlxSfSnZ6ju3
- *   AMFI_UPLOAD_TOKEN = the same long random secret already created
- *   AMFI_DAILY_DB_FILE_ID = created automatically after the first upload
+ * Required Script Properties:
+ *   AMFI_FOLDER_ID
+ *   AMFI_UPLOAD_TOKEN
+ *
+ * File ID properties are created automatically:
+ *   AMFI_DAILY_DB_FILE_ID
+ *   AMFI_DASHBOARD_XLSX_FILE_ID
  *
  * POST JSON:
- *   { "action":"upload", "token":"...", "filename":"mf.db",
- *     "contentBase64":"..." }
- *
- * The first upload creates mf.db. Later uploads replace its binary contents
- * using the Drive API, keeping the same file ID for the analytics engine.
+ *   { action: "upload"|"download", token: "...", filename: "mf.db"|"dashboard_data.xlsx" }
+ *   Upload additionally requires contentBase64.
  */
+const FILES_ = {
+  "mf.db": {
+    idProperty: "AMFI_DAILY_DB_FILE_ID",
+    mimeType: "application/x-sqlite3",
+    minBytes: 100
+  },
+  "dashboard_data.xlsx": {
+    idProperty: "AMFI_DASHBOARD_XLSX_FILE_ID",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    minBytes: 100
+  }
+};
+
 function doPost(e) {
   try {
     const props = PropertiesService.getScriptProperties();
-    const expectedToken = props.getProperty('AMFI_UPLOAD_TOKEN');
-    const folderId = props.getProperty('AMFI_FOLDER_ID');
+    const expectedToken = props.getProperty("AMFI_UPLOAD_TOKEN");
+    const folderId = props.getProperty("AMFI_FOLDER_ID");
 
     if (!expectedToken || !folderId) {
-      return json_({ ok: false, error: 'Apps Script setup is incomplete.' });
+      return json_({ ok: false, error: "Apps Script setup is incomplete." });
     }
 
-    const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const body = JSON.parse((e && e.postData && e.postData.contents) || "{}");
     if (!body.token || body.token !== expectedToken) {
-      return json_({ ok: false, error: 'Unauthorized.' });
+      return json_({ ok: false, error: "Unauthorized." });
     }
 
-    // Secure download for the analytics engine. The daily database remains
-    // private in Drive; only callers with the shared token can retrieve it.
-    if (body.action === 'download') {
-      const dailyFileId = props.getProperty('AMFI_DAILY_DB_FILE_ID');
-      if (!dailyFileId) {
-        return json_({ ok: false, error: 'Daily database has not been uploaded yet.' });
+    const filename = String(body.filename || "");
+    const config = FILES_[filename];
+    if (!config) {
+      return json_({ ok: false, error: "Unsupported filename." });
+    }
+
+    if (body.action === "download") {
+      const fileId = props.getProperty(config.idProperty);
+      if (!fileId) {
+        return json_({ ok: false, error: filename + " has not been uploaded yet." });
       }
-      const dailyFile = DriveApp.getFileById(dailyFileId);
-      if (dailyFile.getName() !== 'mf.db') {
-        return json_({ ok: false, error: 'Configured daily database file is not mf.db.' });
+      const file = DriveApp.getFileById(fileId);
+      if (file.getName() !== filename) {
+        return json_({ ok: false, error: "Configured Drive file name does not match " + filename + "." });
       }
-      const dailyBytes = dailyFile.getBlob().getBytes();
+      const bytes = file.getBlob().getBytes();
+      if (bytes.length < config.minBytes) {
+        return json_({ ok: false, error: "Stored file is unexpectedly small." });
+      }
       return json_({
         ok: true,
-        filename: 'mf.db',
-        fileId: dailyFileId,
-        sizeBytes: dailyBytes.length,
-        contentBase64: Utilities.base64Encode(dailyBytes)
+        filename: filename,
+        fileId: fileId,
+        sizeBytes: bytes.length,
+        contentBase64: Utilities.base64Encode(bytes)
       });
     }
 
-    if (body.action !== 'upload') {
-      return json_({ ok: false, error: 'Unsupported action.' });
-    }
-    if (body.filename !== 'mf.db' || !body.contentBase64) {
-      return json_({ ok: false, error: 'Expected filename mf.db and database content.' });
+    if (body.action !== "upload" || !body.contentBase64) {
+      return json_({ ok: false, error: "Upload requires contentBase64." });
     }
 
     const bytes = Utilities.base64Decode(body.contentBase64);
-    if (!bytes || bytes.length < 100) {
-      return json_({ ok: false, error: 'Uploaded database is empty or too small.' });
+    if (!bytes || bytes.length < config.minBytes) {
+      return json_({ ok: false, error: "Uploaded file is empty or unexpectedly small." });
     }
 
     const folder = DriveApp.getFolderById(folderId);
-    let fileId = props.getProperty('AMFI_DAILY_DB_FILE_ID');
+    let fileId = props.getProperty(config.idProperty);
     let file;
 
     if (!fileId) {
-      // Reuse an existing mf.db if one is already present in the target folder.
-      const matches = folder.getFilesByName('mf.db');
+      const matches = folder.getFilesByName(filename);
       if (matches.hasNext()) {
         file = matches.next();
         fileId = file.getId();
       } else {
-        file = folder.createFile(
-          Utilities.newBlob(bytes, 'application/x-sqlite3', 'mf.db')
-        );
+        file = folder.createFile(Utilities.newBlob(bytes, config.mimeType, filename));
         fileId = file.getId();
       }
-      props.setProperty('AMFI_DAILY_DB_FILE_ID', fileId);
-    } else {
-      file = DriveApp.getFileById(fileId);
+      props.setProperty(config.idProperty, fileId);
     }
 
-    // Replace binary contents while preserving the file ID.
-    const url = 'https://www.googleapis.com/upload/drive/v3/files/' +
-      encodeURIComponent(fileId) + '?uploadType=media';
+    const url = "https://www.googleapis.com/upload/drive/v3/files/" +
+      encodeURIComponent(fileId) + "?uploadType=media";
     const response = UrlFetchApp.fetch(url, {
-      method: 'patch',
-      contentType: 'application/x-sqlite3',
+      method: "patch",
+      contentType: config.mimeType,
       payload: bytes,
-      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
       muteHttpExceptions: true
     });
     const status = response.getResponseCode();
     if (status < 200 || status >= 300) {
-      throw new Error('Drive update failed (' + status + '): ' + response.getContentText());
+      throw new Error("Drive update failed (" + status + "): " + response.getContentText());
     }
 
     file = DriveApp.getFileById(fileId);
-    if (file.getSize() !== bytes.length) {
-      throw new Error('Drive size verification failed. Expected ' + bytes.length +
-        ' bytes but found ' + file.getSize() + '.');
+    if (file.getName() !== filename || file.getSize() !== bytes.length) {
+      throw new Error("Drive verification failed for " + filename + ".");
     }
 
     return json_({
       ok: true,
-      filename: file.getName(),
+      filename: filename,
       fileId: fileId,
       sizeBytes: file.getSize()
     });
@@ -125,27 +139,24 @@ function json_(value) {
 }
 
 /**
- * Run once from the Apps Script editor after updating the code.
- * This verifies both Drive folder access and the Drive API permission used
- * to replace the binary database while preserving its file ID.
+ * Run once from the Apps Script editor to verify the configured Drive folder.
  */
 function testDriveAccess() {
-  const folderId = PropertiesService.getScriptProperties().getProperty('AMFI_FOLDER_ID');
-  if (!folderId) throw new Error('Set AMFI_FOLDER_ID in Script Properties first.');
-
+  const folderId = PropertiesService.getScriptProperties().getProperty("AMFI_FOLDER_ID");
+  if (!folderId) throw new Error("Set AMFI_FOLDER_ID in Script Properties first.");
   const folder = DriveApp.getFolderById(folderId);
-  Logger.log('AMFI Drive folder accessible: ' + folder.getName());
+  Logger.log("AMFI Drive folder accessible: " + folder.getName());
 
-  const url = 'https://www.googleapis.com/drive/v3/files/' +
-    encodeURIComponent(folderId) + '?fields=id,name,mimeType';
+  const url = "https://www.googleapis.com/drive/v3/files/" +
+    encodeURIComponent(folderId) + "?fields=id,name,mimeType";
   const response = UrlFetchApp.fetch(url, {
-    method: 'get',
-    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    method: "get",
+    headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
     muteHttpExceptions: true
   });
   if (response.getResponseCode() !== 200) {
-    throw new Error('Drive API permission check failed (' +
-      response.getResponseCode() + '): ' + response.getContentText());
+    throw new Error("Drive API permission check failed (" +
+      response.getResponseCode() + "): " + response.getContentText());
   }
-  Logger.log('Drive API access verified: ' + response.getContentText());
+  Logger.log("Drive API access verified: " + response.getContentText());
 }
