@@ -1,47 +1,70 @@
-# AMFI Daily Database Google Drive Upload
+# AMFI Google Drive file service
 
-This Apps Script endpoint receives the daily SQLite database from GitHub Actions and stores it in the AMFI database folder as `mf.db`.
+This Apps Script Web App provides authenticated access to the two AMFI files used by the data pipeline and personal dashboard:
 
-## Update the existing Google setup
+- `mf.db` — current-month NAV database.
+- `dashboard_data.xlsx` — integrated analytics workbook.
 
-The Apps Script project and Web App were already created. Do not create another project.
+## Deployment
 
-1. Open the existing **AMFI Daily DB Upload** project.
-2. Replace the complete contents of `Code.gs` with the latest version in this folder:
-   https://github.com/rahulshirke7951/amfi-analytics-engine-dataxl/blob/main/google_apps_script/Code.gs
-3. Keep the existing Script Properties unchanged:
-   - `AMFI_FOLDER_ID` = `1Kz4nYfFFMxIhOqIir8uaUlxSfSnZ6ju3`
-   - `AMFI_UPLOAD_TOKEN` = your existing private token
-4. Save the script. Run `testDriveAccess` once from the editor and approve any new Google permissions. A successful run should log both the folder name and Drive API access verification.
-5. Open **Deploy → Manage deployments**, edit the existing Web App deployment, select **New version**, and deploy. Keep:
-   - Execute as: **Me**
-   - Who has access: **Anyone**
-6. Keep the same Web App URL. The script automatically creates and remembers the Drive file ID on its first successful upload. Later uploads update that same file, so its ID remains stable.
+Use the existing Apps Script project and Web App URL. Do not create a second deployment.
 
-## GitHub Actions secrets
+1. Review `Code.gs` in this branch.
+2. In the existing Apps Script project, replace the complete contents of `Code.gs` with this version.
+3. Keep the existing Script Properties:
+   - `AMFI_FOLDER_ID`
+   - `AMFI_UPLOAD_TOKEN`
+4. Save, then run `testDriveAccess` once and approve any requested Google permissions.
+5. Open **Deploy → Manage deployments**, edit the existing Web App, choose **New version**, and deploy.
+6. Keep **Execute as: Me** and the existing access setting. Keep the same Web App URL.
 
-In the `rahulshirke7951/amfi-daily-api` repository, keep these existing Actions repository secrets:
+The script automatically creates and remembers these file IDs as needed:
 
-- `AMFI_DRIVE_UPLOAD_URL` = the existing Web App URL
-- `AMFI_DRIVE_UPLOAD_TOKEN` = the same private token already stored in Apps Script
+- `AMFI_DAILY_DB_FILE_ID`
+- `AMFI_DASHBOARD_XLSX_FILE_ID`
 
-In the `rahulshirke7951/amfi-analytics-engine-dataxl` repository, add this Actions repository secret:
+No token or file ID should be committed to GitHub or pasted into chat.
 
-- `AMFI_DRIVE_UPLOAD_TOKEN` = the same private token already stored in Apps Script
+## Request format
 
-The analytics repository already has the Web App URL in `config.json`; the token must remain a GitHub secret. Do not paste the token into chat or commit it to GitHub files.
+Send a POST request with JSON.
 
-## How the upload works
+### Upload
 
-The daily pipeline sends the SQLite file as Base64 in an authenticated request. Apps Script verifies the token, writes the database to Drive, and checks the final file size. It returns the stable Drive file ID and uploaded size.
+```json
+{
+  "action": "upload",
+  "token": "YOUR_PRIVATE_TOKEN",
+  "filename": "dashboard_data.xlsx",
+  "contentBase64": "BASE64_FILE_CONTENT"
+}
+```
 
-The analytics engine uses the same Web App URL with an authenticated `action: download` request. Apps Script verifies the same token before returning the private `mf.db` content. The analytics downloader checks the response size, SQLite integrity, and required table columns before using the file.
+The same action supports `mf.db`.
 
-The endpoint updates only `mf.db`. It does not modify `historic.db` or `amfi2026.db`.
+### Download
+
+```json
+{
+  "action": "download",
+  "token": "YOUR_PRIVATE_TOKEN",
+  "filename": "dashboard_data.xlsx"
+}
+```
+
+The same action supports `mf.db`.
+
+Successful downloads return `ok`, `filename`, `fileId`, `sizeBytes`, and `contentBase64`. Uploads return `ok`, `filename`, `fileId`, and `sizeBytes`.
+
+## Safety and validation
+
+- Only the two explicitly listed filenames are accepted.
+- Every request requires the existing shared token.
+- Each file has its own Script Property for its Drive file ID.
+- Upload replaces the existing file's binary contents and preserves its Drive file ID.
+- The script verifies the final Drive filename and byte size.
+- The dashboard application must independently validate the returned byte count and XLSX package before reading it.
 
 ## Important
 
-- The daily GitHub Release is retained temporarily as a rollback copy while Drive upload and analytics-engine reading are tested.
-- Before upload, the pipeline trims `mf.db` to the current calendar month in India.
-- Do not remove the GitHub Release backup until the analytics engine has successfully read the Drive database and several scheduled runs have succeeded.
-- If the upload token is exposed, replace it in both Apps Script Script Properties and GitHub Actions secrets.
+This branch is a proposed code update only. It does not change the deployed Apps Script or production workflows. Review and deploy it only after the dashboard branch has been tested.

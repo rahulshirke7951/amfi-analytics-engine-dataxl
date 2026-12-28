@@ -7,6 +7,7 @@ import logging
 import gdown
 from drive_db import download_daily_db
 from datetime import datetime, timedelta
+from risk_consistency import build_risk_consistency
 
 # ==========================
 # LOGGING SETUP
@@ -126,6 +127,11 @@ df = (
     )
     .drop(columns=["source", "priority"])
 )
+
+# Build risk measures from original observed NAV records BEFORE the daily
+# forward-fill used below for point-to-point return calculations.
+risk_consistency = build_risk_consistency(df[["scheme_code", "nav_date", "nav_value"]])
+log.info("Risk/consistency metrics prepared for %s schemes", len(risk_consistency))
 
 log.info(
     "Merged Dataset | Rows=%s | Min Date=%s | Max Date=%s",
@@ -247,5 +253,6 @@ os.makedirs("output", exist_ok=True)
 with pd.ExcelWriter("output/dashboard_data.xlsx", engine="xlsxwriter") as writer:
     analytics_dashboard.to_excel(writer, sheet_name="Active_Analytics", index=False)
     audit_trail.to_excel(writer, sheet_name="Full_Audit_Trail", index=False)
+    risk_consistency.to_excel(writer, sheet_name="Risk_Consistency", index=False)
 
 log.info("Process Complete. Output saved to output/dashboard_data.xlsx")

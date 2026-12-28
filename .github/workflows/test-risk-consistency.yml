@@ -1,0 +1,21 @@
+name: DataXL risk metric tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/dashboard-workbook-drive-download]
+
+jobs:
+  risk-consistency-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install test dependencies
+        run: python -m pip install pandas==2.2.2 numpy==1.26.4
+      - name: Run risk and consistency tests
+        run: python -m unittest discover -s tests -v
